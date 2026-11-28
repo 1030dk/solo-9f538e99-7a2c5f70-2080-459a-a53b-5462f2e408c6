@@ -1,0 +1,15 @@
+{
+  "start_seq": 65533,
+  "repair_mode": "nack",
+  "faults": [
+    {"drop": false, "delay_ms": 0},
+    {"drop": false, "delay_ms": 0},
+    {"drop": false, "delay_ms": 0},
+    {"drop": true,  "delay_ms": 0},
+
+    {"drop": false, "delay_ms": 0},
+    {"drop": true,  "delay_ms": 0},
+    {"drop": false, "delay_ms": 0},
+    {"drop": false, "delay_ms": 300}
+  ]
+}
