@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 from .config import TestRequest
-from .runner import run_stream
+from .runner import RunSession
 
 app = FastAPI(
     title="RTP 返送丢包按时交付测试平台",
@@ -35,10 +36,18 @@ async def health() -> dict[str, str]:
 
 @app.post("/run")
 async def run(req: TestRequest) -> StreamingResponse:
+    session = RunSession(req)
+    # Sockets are bound and the UDP round starts now, so client-side SSE
+    # backpressure can never delay the packet schedule or hold sockets
+    # hostage after the run ends.
+    await session.start()
     return StreamingResponse(
-        run_stream(req),
+        session.stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # Deterministic cleanup on response end / client disconnect, even
+        # when the stream generator is suspended at a yield.
+        background=BackgroundTask(session.ateardown),
     )
 
 

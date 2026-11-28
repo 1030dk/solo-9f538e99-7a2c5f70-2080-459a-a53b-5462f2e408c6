@@ -69,7 +69,7 @@ class Sender:
     listener_transport: object = None
     fb_sock: object | None = None
 
-    def _send_original(self, index: int, scheduled_at: float) -> None:
+    def _send_original(self, index: int) -> None:
         seq = seq_add(self.base_seq, index)
         payload = self.payloads[index]
         pkt = build_media(seq, index * CLOCK_STEP, SSRC, payload)
@@ -77,6 +77,8 @@ class Sender:
             self.media_sock.sendto(pkt, self.proxy_media_addr)
         self.stats.original_packets_sent += 1
         group = index // GROUP_SIZE
+        # The event records the actual send moment, not the planned one.
+        now = asyncio.get_running_loop().time()
         self.emit(
             {
                 "type": "packet_sent",
@@ -85,13 +87,11 @@ class Sender:
                 "group": group,
                 "offset_in_group": index % GROUP_SIZE,
                 "payload": payload.decode(),
-                "t_offset_ms": round(
-                    (scheduled_at - self.t0) * 1000.0, 3
-                ),
+                "t_offset_ms": round((now - self.t0) * 1000.0, 3),
             }
         )
 
-    def _send_fec(self, group: int, scheduled_at: float) -> None:
+    def _send_fec(self, group: int) -> None:
         if self._extras_used[group] >= 1:
             return
         chunk = self.payloads[
@@ -104,6 +104,7 @@ class Sender:
             self.media_sock.sendto(pkt, self.proxy_media_addr)
         self._extras_used[group] += 1
         self.stats.repair_packets_sent += 1
+        now = asyncio.get_running_loop().time()
         self.emit(
             {
                 "type": "packet_sent",
@@ -111,9 +112,7 @@ class Sender:
                 "seq": fec_seq,
                 "group": group,
                 "payload": xored.hex(),
-                "t_offset_ms": round(
-                    (scheduled_at - self.t0) * 1000.0, 3
-                ),
+                "t_offset_ms": round((now - self.t0) * 1000.0, 3),
             }
         )
 
@@ -192,10 +191,10 @@ class Sender:
         # Schedule every original at its planned time.
         for i in range(n):
             scheduled_at = self.t0 + i * self.interval_s
-            loop.call_at(scheduled_at, self._send_original, i, scheduled_at)
+            loop.call_at(scheduled_at, self._send_original, i)
             if self.mode == "red" and i % GROUP_SIZE == GROUP_SIZE - 1:
                 fec_at = scheduled_at + self.interval_s
-                loop.call_at(fec_at, self._send_fec, i // GROUP_SIZE, fec_at)
+                loop.call_at(fec_at, self._send_fec, i // GROUP_SIZE)
 
         if self.mode != "nack":
             # Redundancy mode never listens for feedback: wait out the
